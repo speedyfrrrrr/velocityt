@@ -1,0 +1,746 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Velocity Chat App - HTML/JS</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Load Supabase Client - This script exposes the 'supabase' global object -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+        /* Custom scrollbar for chat area */
+        #chat-messages-list::-webkit-scrollbar { width: 8px; }
+        #chat-messages-list::-webkit-scrollbar-thumb { background-color: #4b5563; border-radius: 4px; }
+        #chat-messages-list::-webkit-scrollbar-track { background-color: #1f2937; }
+    </style>
+</head>
+<body class="bg-gray-800 text-white min-h-screen flex flex-col antialiased">
+
+    <!-- Header / Navigation -->
+    <header id="app-header" class="bg-gray-900 border-b border-gray-700 p-4 shadow-lg sticky top-0 z-10">
+        <div class="flex justify-between items-center max-w-7xl mx-auto">
+            <div class="flex items-center space-x-3">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-8 h-8 text-lime-500"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+                <h1 class="text-2xl font-extrabold text-white tracking-tight">Velocity</h1>
+            </div>
+
+            <!-- Auth/User Info & Navigation (Toggled by JS) -->
+            <div id="user-controls" class="hidden items-center space-x-4">
+                <button data-page="chat" class="page-nav p-2 rounded-lg text-sm font-medium transition duration-150 flex items-center space-x-2 bg-lime-500 text-gray-900">Chat</button>
+                <button data-page="friends" class="page-nav p-2 rounded-lg text-sm font-medium transition duration-150 flex items-center space-x-2 text-gray-400 hover:bg-gray-700 hover:text-white">Friends</button>
+                
+                <span id="user-id-display" class="text-sm font-medium text-gray-400 truncate hidden md:inline max-w-xs"></span>
+                
+                <button id="sign-out-btn" class="p-2 rounded-full text-gray-400 hover:bg-gray-700 hover:text-white transition duration-150" title="Sign Out">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content Area -->
+    <main id="app-main-content" class="flex flex-col flex-grow w-full max-w-7xl mx-auto p-4 md:p-8">
+
+        <!-- 1. AUTH PAGE (Default View) -->
+        <section id="auth-page" style="display: none;" class="flex justify-center items-center flex-grow min-h-[50vh]">
+            <div id="auth-card" class="w-full max-w-md bg-gray-900 p-8 rounded-xl shadow-2xl border border-lime-500/30">
+                <h2 id="auth-title" class="text-3xl font-extrabold text-white text-center mb-6">Sign In to Velocity</h2>
+                <div id="auth-message" class="hidden p-3 mb-4 rounded-lg text-sm font-medium text-center"></div>
+
+                <form id="auth-form" class="space-y-6">
+                    <!-- NEW: Username Field (Hidden by default, shown on signup) -->
+                    <input type="text" id="auth-username" placeholder="Username (3+ characters)" 
+                        class="w-full p-3 border border-gray-700 bg-gray-800 text-white placeholder-gray-500 rounded-lg focus:ring-2 focus:ring-lime-500 focus:border-lime-500 transition duration-150 hidden"
+                        minlength="3"
+                    />
+                    <input type="email" id="auth-email" placeholder="Email" required
+                        class="w-full p-3 border border-gray-700 bg-gray-800 text-white placeholder-gray-500 rounded-lg focus:ring-2 focus:ring-lime-500 focus:border-lime-500 transition duration-150"
+                    />
+                    <input type="password" id="auth-password" placeholder="Password" required
+                        class="w-full p-3 border border-gray-700 bg-gray-800 text-white placeholder-gray-500 rounded-lg focus:ring-2 focus:ring-lime-500 focus:border-lime-500 transition duration-150"
+                    />
+                    <button type="submit" id="auth-submit-btn" class="w-full bg-lime-500 hover:bg-lime-600 text-gray-900 p-3 rounded-lg font-bold transition duration-150 flex items-center justify-center space-x-2 disabled:opacity-50 shadow-md">
+                        <span id="auth-spinner" class="hidden animate-spin"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg></span>
+                        <span id="auth-button-text">Sign In</span>
+                    </button>
+                </form>
+
+                <button id="auth-toggle-btn" class="mt-4 w-full text-sm text-lime-400 hover:text-lime-300 transition duration-150">Need an account? Sign Up</button>
+            </div>
+        </section>
+
+        <!-- 2. CHAT PAGE -->
+        <section id="chat-page" style="display: none;" class="flex flex-col flex-grow h-[calc(100vh-140px)]">
+             <div class="flex-grow w-full max-w-4xl mx-auto overflow-y-auto pt-4 md:pt-0">
+                <div id="chat-messages-list" class="flex flex-col space-y-4 p-4 md:p-6 h-full overflow-y-auto">
+                    <!-- Messages dynamically inserted here -->
+                </div>
+            </div>
+        </section>
+
+        <!-- 3. FRIENDS PAGE -->
+        <section id="friends-page" style="display: none;" class="max-w-4xl mx-auto w-full space-y-8">
+            <h2 class="text-3xl font-bold text-white border-b border-lime-500/50 pb-2 flex items-center space-x-2">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-7 h-7 text-lime-500"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                <span>Friend Requests Management</span>
+            </h2>
+
+            <div id="friends-error-message" class="hidden p-3 bg-red-900/50 text-red-300 rounded-lg text-sm font-medium"></div>
+
+            <!-- Send Request Form -->
+            <div class="bg-gray-900 p-6 rounded-xl shadow-lg border border-gray-700 space-y-4">
+                <h3 class="text-xl font-semibold text-lime-500">Send New Request</h3>
+                <div class="flex space-x-2">
+                    <!-- Now uses Username for lookup -->
+                    <input type="text" id="target-username" placeholder="Enter target Username to send a request..."
+                        class="flex-grow p-3 border border-gray-700 bg-gray-800 text-white placeholder-gray-500 rounded-lg focus:ring-2 focus:ring-lime-500 focus:border-lime-500"
+                    />
+                    <button id="send-request-btn" class="bg-lime-500 hover:bg-lime-600 text-gray-900 p-3 rounded-lg font-semibold transition disabled:opacity-50">
+                        Send
+                    </button>
+                </div>
+            </div>
+
+            <!-- Incoming Requests -->
+            <div id="incoming-requests-section">
+                <h3 class="text-2xl font-semibold text-white mb-4">Incoming Requests (<span id="incoming-count">0</span>)</h3>
+                <ul id="incoming-requests-list" class="space-y-3"></ul>
+            </div>
+
+            <!-- Outgoing Requests -->
+            <div id="outgoing-requests-section">
+                <h3 class="text-2xl font-semibold text-white mb-4">Outgoing Requests (<span id="outgoing-count">0</span>)</h3>
+                <ul id="outgoing-requests-list" class="space-y-3"></ul>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Message Input (Chat Only) -->
+    <div id="message-input-area" class="p-4 bg-gray-900 border-t border-gray-700 sticky bottom-0 hidden">
+        <div class="max-w-4xl mx-auto">
+            <div id="db-error-message" class="hidden mb-2 p-2 bg-red-900/50 text-red-300 rounded-lg text-sm font-medium text-center"></div>
+            <div class="flex items-center">
+                <input
+                    type="text"
+                    id="new-message-input"
+                    placeholder="Type a message..."
+                    class="flex-grow p-3 border border-gray-700 bg-gray-800 text-white placeholder-gray-400 rounded-l-xl focus:ring-2 focus:ring-lime-500 focus:border-lime-500 transition disabled:bg-gray-700"
+                />
+                <button
+                    id="send-message-btn"
+                    class="bg-lime-500 hover:bg-lime-600 text-gray-900 p-3 rounded-r-xl transition flex items-center justify-center disabled:opacity-50 shadow-md"
+                >
+                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" x2="11" y1="2" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- The complete application logic is in this single script block -->
+    <script>
+        // --- Supabase Configuration ---
+        // NOTE: These credentials should be replaced with your actual Supabase project keys.
+        const SUPABASE_URL = 'https://uvgnsbikukbxdujfkrpw.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InV2Z25zYmlrdWtieGR1amZrcnB3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjM5MjA4MDYsImV4cCI6MjA3OTQ5NjgwNn0.Ss7BeFNi0I6WgAYOU1vqo2IQn1KeQf9jk56sTgAnkNc';
+
+        let supabase = null;
+        let userId = null;
+        let username = null; // New: Store current user's username
+        let usernameCache = {}; // Cache for other users' usernames (UUID -> Username)
+        let currentPage = 'chat';
+        let currentChannel = null;
+        let friendRequestChannel = null;
+        let allRequests = [];
+
+        // --- DOM Elements Cache ---
+        const $ = (id) => document.getElementById(id);
+        const $mainContent = $('app-main-content');
+        const $userControls = $('user-controls');
+        const $messageInputArea = $('message-input-area');
+        const $authPage = $('auth-page');
+        const $chatPage = $('chat-page');
+        const $friendsPage = $('friends-page');
+        const $chatMessagesList = $('chat-messages-list');
+        const $authTitle = $('auth-title');
+        const $authMessage = $('auth-message');
+        const $authToggleBtn = $('auth-toggle-btn');
+        const $authSubmitBtn = $('auth-submit-btn');
+        const $authUsername = $('auth-username'); // New
+
+        // --- Utility Functions ---
+        function showStatusMessage(element, message, isError = false) {
+            element.textContent = message;
+            element.className = `p-3 mb-4 rounded-lg text-sm font-medium text-center ${isError ? 'bg-red-900/50 text-red-300' : 'bg-green-900/50 text-green-300'}`;
+            element.classList.remove('hidden');
+            if (!isError) {
+                 setTimeout(() => element.classList.add('hidden'), 4000);
+            }
+        }
+
+        function showDbError(message) {
+            showStatusMessage($('db-error-message'), "Error: " + message, true);
+        }
+
+        function setLoading(isLoading, btnId = 'auth-submit-btn') {
+            const btn = $(btnId);
+            const spinner = $(btnId + '-spinner');
+            const btnText = $(btnId + '-text');
+
+            if (btn) btn.disabled = isLoading;
+            if (spinner) spinner.style.display = isLoading ? 'inline-block' : 'none';
+            if (btnText) btnText.style.display = isLoading ? 'none' : 'inline';
+            
+            // Disable message input buttons globally
+            const messageInput = $('new-message-input');
+            const sendButton = $('send-message-btn');
+            if (messageInput) messageInput.disabled = isLoading;
+            if (sendButton) sendButton.disabled = isLoading;
+            
+            const signOutButton = $('sign-out-btn');
+            if (signOutButton) signOutButton.disabled = isLoading;
+        }
+
+        // --- Supabase Initialization ---
+        function initializeSupabase() {
+            try {
+                if (typeof window.supabase === 'undefined' || typeof window.supabase.createClient !== 'function') {
+                    throw new Error("Supabase client not found on window. Ensure the CDN script loaded successfully.");
+                }
+                supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+            } catch (e) {
+                console.error("Failed to initialize Supabase:", e);
+                showStatusMessage($('auth-message'), "System Error: Supabase client failed to initialize.", true);
+            }
+        }
+
+        // --- Profile Management ---
+
+        async function fetchUsername(userIdToFetch) {
+            if (usernameCache[userIdToFetch]) return usernameCache[userIdToFetch];
+
+            const { data, error } = await supabase
+                .from('profiles')
+                .select('username')
+                .eq('id', userIdToFetch)
+                .single();
+
+            if (error || !data) {
+                console.warn(`Could not fetch profile for ID ${userIdToFetch}:`, error);
+                usernameCache[userIdToFetch] = `User [${userIdToFetch.substring(0, 8)}]`;
+                return usernameCache[userIdToFetch];
+            }
+
+            usernameCache[userIdToFetch] = data.username;
+            return data.username;
+        }
+
+        // --- Auth Functions ---
+        let isSigningIn = true; 
+
+        function toggleAuthMode(toggle = false) {
+            if (toggle) isSigningIn = !isSigningIn;
+
+            $authTitle.textContent = isSigningIn ? 'Sign In to Velocity' : 'Create Account';
+            $authSubmitBtn.querySelector('span:last-child').textContent = isSigningIn ? 'Sign In' : 'Sign Up';
+            $authToggleBtn.textContent = isSigningIn ? "Need an account? Sign Up" : "Already have an account? Sign In";
+            
+            // Toggle username field visibility
+            $authUsername.style.display = isSigningIn ? 'none' : 'block';
+            $authUsername.required = !isSigningIn; // Make it required only on signup
+        }
+
+        async function createProfile(newUserId, newUsername) {
+            const { error } = await supabase
+                .from('profiles')
+                .insert({ 
+                    id: newUserId, 
+                    username: newUsername,
+                    updated_at: new Date().toISOString() 
+                });
+            
+            if (error) {
+                console.error("Profile creation failed:", error);
+                // Important: If profile fails, signing out the user is safest.
+                await supabase.auth.signOut();
+                return { success: false, error: error };
+            }
+            return { success: true };
+        }
+
+        async function handleAuthSubmit(e) {
+            e.preventDefault();
+            const email = $('auth-email').value;
+            const password = $('auth-password').value;
+            const newUsername = isSigningIn ? null : $('auth-username').value.trim();
+
+            if (!supabase) {
+                showStatusMessage($authMessage, "Initialization Error. Please refresh.", true);
+                return;
+            }
+
+            if (!isSigningIn && newUsername.length < 3) {
+                 showStatusMessage($authMessage, "Username must be at least 3 characters long.", true);
+                 return;
+            }
+
+            setLoading(true);
+            $authMessage.classList.add('hidden');
+            
+            let response;
+            try {
+                if (isSigningIn) {
+                    response = await supabase.auth.signInWithPassword({ email, password });
+                } else {
+                    response = await supabase.auth.signUp({ 
+                        email, 
+                        password,
+                        // Pass username as metadata, though we save it in the profiles table directly
+                        options: { data: { username: newUsername } }
+                    });
+                }
+            } catch (e) {
+                setLoading(false);
+                showStatusMessage($authMessage, `Network Error: ${e.message}`, true);
+                return;
+            }
+
+            setLoading(false);
+
+            if (response.error) {
+                showStatusMessage($authMessage, `Auth Error: ${response.error.message}`, true);
+            } else if (!isSigningIn) {
+                // If sign up successful but no session (due to email confirmation requirement)
+                if (response.data.user && response.data.user.id) {
+                    // Manually create profile immediately (since we removed the trigger)
+                    const profileResult = await createProfile(response.data.user.id, newUsername);
+
+                    if (profileResult.success) {
+                         showStatusMessage($authMessage, "Account created! Please check your email to confirm.", false);
+                         // Clear form and switch to sign-in view
+                         $('auth-email').value = '';
+                         $('auth-password').value = '';
+                         $('auth-username').value = '';
+                         isSigningIn = true;
+                         toggleAuthMode(false);
+                    } else {
+                        showStatusMessage($authMessage, "Sign up complete, but profile creation failed. Please try signing in later.", true);
+                    }
+                } else {
+                    // Email confirmation sent
+                    showStatusMessage($authMessage, "Sign up successful! Please check your email to confirm.", false);
+                    isSigningIn = true;
+                    toggleAuthMode(false);
+                }
+            }
+            // Successful sign-in handled by the onAuthStateChange listener
+        }
+
+        async function loadProfile(uid) {
+             const { data, error } = await supabase
+                .from('profiles')
+                .select('username')
+                .eq('id', uid)
+                .single();
+
+            if (error || !data) {
+                console.error("Could not load user profile:", error);
+                username = `User (ID: ${uid.substring(0, 8)})`;
+                return;
+            }
+            username = data.username;
+            usernameCache[uid] = data.username;
+            
+            // Update header display
+            $('user-id-display').innerHTML = `
+                <span class="text-white font-bold">${username}</span>
+                <span class="text-xs text-gray-500 ml-2">(ID: ${uid.substring(0, 8)})</span>
+            `;
+        }
+
+        // --- View Navigation ---
+        function navigate(page) {
+            currentPage = page;
+            const pages = {'chat': $chatPage, 'friends': $friendsPage, 'auth': $authPage};
+            const navButtons = document.querySelectorAll('.page-nav');
+
+            $messageInputArea.style.display = 'none';
+
+            for (const key in pages) {
+                pages[key].style.display = 'none';
+                if (key !== 'auth') {
+                     const btn = Array.from(navButtons).find(b => b.getAttribute('data-page') === key);
+                     if (btn) {
+                        btn.className = 'page-nav p-2 rounded-lg text-sm font-medium transition duration-150 flex items-center space-x-2 ' + (key === page ? 'bg-lime-500 text-gray-900' : 'text-gray-400 hover:bg-gray-700 hover:text-white');
+                     }
+                }
+            }
+            
+            if (page === 'chat') {
+                $chatPage.style.display = 'flex'; // Use flex for chat page to utilize full height
+                $messageInputArea.style.display = 'block';
+                fetchAndSubscribeMessages();
+            } else if (page === 'friends') {
+                $friendsPage.style.display = 'block';
+                fetchAndSubscribeFriendRequests();
+            } else if (page === 'auth') {
+                $authPage.style.display = 'flex'; // Center auth card
+            }
+        }
+        
+        // --- Chat Functions ---
+        async function displayMessage(msg) {
+            if (!$chatMessagesList) return;
+
+            // Pre-fetch username if not cached
+            const displayUsername = await fetchUsername(msg.user_id);
+
+            // Prevent duplicate insertion during real-time updates/initial fetch
+            if ($('msg-' + msg.id)) return;
+
+            const isCurrentUser = msg.user_id === userId;
+            const date = new Date(msg.created_at);
+
+            const messageDiv = document.createElement('div');
+            messageDiv.id = 'msg-' + msg.id;
+            messageDiv.className = `flex ${isCurrentUser ? 'justify-end' : 'justify-start'}`;
+
+            messageDiv.innerHTML = `
+                <div class="max-w-xs sm:max-w-sm lg:max-w-md p-3 rounded-xl shadow-md ${isCurrentUser 
+                    ? 'bg-lime-500 text-gray-900 rounded-br-none'
+                    : 'bg-gray-700 text-white rounded-tl-none'
+                }">
+                    ${!isCurrentUser ? `<div class="text-xs font-semibold mb-1 text-lime-300 opacity-90">${displayUsername}</div>` : ''}
+                    <p class="text-sm break-words">${msg.text}</p>
+                    <div class="text-xs mt-1 text-right ${isCurrentUser ? 'text-lime-700' : 'text-gray-400'}">
+                        ${date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </div>
+                </div>
+            `;
+            
+            $chatMessagesList.appendChild(messageDiv);
+            $chatMessagesList.scrollTop = $chatMessagesList.scrollHeight;
+        }
+
+        async function fetchAndSubscribeMessages() {
+            if (!supabase || !userId) return;
+
+            // Fetch all profiles first to fill cache
+            await fetchAllProfiles();
+
+            // Clear messages and add temporary loading indicator
+            $chatMessagesList.innerHTML = `
+                <div id="chat-loading" class="flex justify-center items-center h-full">
+                    <svg class="animate-spin h-8 w-8 text-lime-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                    <p class="ml-2 text-gray-400">Loading messages...</p>
+                </div>
+            `;
+
+            if (currentChannel) { await supabase.removeChannel(currentChannel); }
+
+            const { data, error } = await supabase
+                .from('messages')
+                .select('*')
+                .order('created_at', { ascending: true })
+                .limit(50);
+
+            // Remove loading indicator
+            const loadingEl = $('chat-loading');
+            if (loadingEl) loadingEl.remove();
+
+            if (error) {
+                console.error("Error fetching initial messages:", error);
+                showDbError("Failed to fetch initial messages.");
+                return;
+            }
+
+            // Clear previous messages and display new ones
+            $chatMessagesList.innerHTML = '';
+            data.forEach(displayMessage);
+            $chatMessagesList.scrollTop = $chatMessagesList.scrollHeight;
+
+
+            // Setup real-time listener
+            currentChannel = supabase.channel('messages_channel')
+                .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, (payload) => {
+                    displayMessage(payload.new);
+                })
+                .subscribe();
+        }
+
+        async function handleSendMessage() {
+            const input = $('new-message-input');
+            const messageText = input.value.trim();
+            if (!supabase || !userId || !messageText) return;
+
+            setLoading(true, 'send-message-btn');
+            input.value = '';
+
+            const { error } = await supabase.from('messages').insert([{ text: messageText, user_id: userId }]);
+
+            setLoading(false, 'send-message-btn');
+            if (error) {
+                console.error("Error sending message:", error);
+                showDbError("Failed to send message: " + error.message);
+                input.value = messageText;
+            }
+        }
+        
+        // --- Friend Request Functions ---
+        async function fetchAllProfiles() {
+            const { data, error } = await supabase
+                .from('profiles')
+                .select('id, username');
+            
+            if (error) {
+                 console.error("Failed to pre-fetch profiles:", error);
+                 return;
+            }
+            
+            data.forEach(profile => {
+                usernameCache[profile.id] = profile.username;
+            });
+        }
+
+        async function fetchFriendRequests() {
+            if (!supabase || !userId) return;
+
+            // Ensure profile cache is warm before rendering requests
+            await fetchAllProfiles();
+
+            const { data, error } = await supabase
+                .from('friend_requests')
+                .select('*')
+                .order('created_at', { ascending: false });
+
+            if (error) {
+                console.error("Error fetching friend requests:", error);
+                showStatusMessage($('friends-error-message'), "Failed to fetch requests: " + error.message, true);
+                $('friends-error-message').classList.remove('hidden');
+                return;
+            }
+
+            allRequests = data || [];
+            updateRequestsDisplay();
+        }
+
+        function updateRequestsDisplay() {
+            const incomingList = $('incoming-requests-list');
+            const outgoingList = $('outgoing-requests-list');
+            
+            incomingList.innerHTML = '';
+            outgoingList.innerHTML = '';
+            
+            const incoming = allRequests.filter(r => r.receiver_id === userId && r.status === 'Pending');
+            const outgoing = allRequests.filter(r => r.sender_id === userId);
+
+            $('incoming-count').textContent = incoming.length;
+            $('outgoing-count').textContent = outgoing.length;
+
+            if (incoming.length === 0) {
+                incomingList.innerHTML = '<p class="text-gray-500 p-4 bg-gray-900 border border-gray-700 rounded-lg">No new friend requests.</p>';
+            } else {
+                incoming.forEach(r => incomingList.appendChild(createRequestItem(r, true)));
+            }
+
+            if (outgoing.length === 0) {
+                outgoingList.innerHTML = '<p class="text-gray-500 p-4 bg-gray-900 border border-gray-700 rounded-lg">No pending or accepted outgoing requests.</p>';
+            } else {
+                outgoing.forEach(r => outgoingList.appendChild(createRequestItem(r, false)));
+            }
+        }
+
+        function createRequestItem(request, isIncoming) {
+            const li = document.createElement('li');
+            li.className = 'flex justify-between items-center p-3 bg-gray-800 rounded-lg shadow-sm border border-gray-700';
+
+            const targetId = isIncoming ? request.sender_id : request.receiver_id;
+            const targetUsername = usernameCache[targetId] || 'Loading...';
+            
+            const statusColor = {
+                'Pending': 'text-lime-400',
+                'Accepted': 'text-green-500',
+                'Rejected': 'text-red-500',
+            };
+            const statusClass = statusColor[request.status] || 'text-gray-500';
+
+            li.innerHTML = `
+                <div class="flex flex-col">
+                    <span class="text-gray-300 text-base font-semibold">
+                        ${isIncoming ? 'From:' : 'To:'} 
+                        <span class="font-bold text-lime-400 ml-1">${targetUsername}</span>
+                    </span>
+                    ${!isIncoming ? `<span class="text-xs mt-1 font-medium ${statusClass}">Status: ${request.status}</span>` : ''}
+                </div>
+            `;
+
+            if (isIncoming && request.status === 'Pending') {
+                const actionsDiv = document.createElement('div');
+                actionsDiv.className = 'flex space-x-2';
+                
+                const acceptBtn = document.createElement('button');
+                acceptBtn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+                acceptBtn.className = 'p-2 rounded-full bg-lime-500 hover:bg-lime-600 text-gray-900 transition duration-150';
+                acceptBtn.title = 'Accept Request';
+                acceptBtn.onclick = () => updateRequestStatus(request.id, 'Accepted');
+
+                const rejectBtn = document.createElement('button');
+                rejectBtn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" x2="6" y1="6" y2="18"/><line x1="6" x2="18" y1="6" y2="18"/></svg>';
+                rejectBtn.className = 'p-2 rounded-full bg-red-600 hover:bg-red-700 text-white transition duration-150';
+                rejectBtn.title = 'Reject Request';
+                rejectBtn.onclick = () => updateRequestStatus(request.id, 'Rejected');
+
+                actionsDiv.appendChild(acceptBtn);
+                actionsDiv.appendChild(rejectBtn);
+                li.appendChild(actionsDiv);
+            }
+
+            return li;
+        }
+
+        async function updateRequestStatus(requestId, newStatus) {
+            setLoading(true, 'send-request-btn');
+            const { error } = await supabase.from('friend_requests')
+                .update({ status: newStatus })
+                .eq('id', requestId);
+
+            setLoading(false, 'send-request-btn');
+            if (error) {
+                console.error(`Error updating request to ${newStatus}:`, error);
+                showDbError(`Failed to ${newStatus.toLowerCase()} request: ${error.message}`);
+            } else {
+                showStatusMessage($('friends-error-message'), `Request ${newStatus.toLowerCase()}.`, false);
+                fetchFriendRequests();
+            }
+        }
+
+        async function handleSendFriendRequest() {
+            const input = $('target-username');
+            const targetUsername = input.value.trim();
+
+            if (!supabase || !userId || !targetUsername || targetUsername === username) {
+                 showDbError("Invalid target username or cannot send request to yourself.");
+                 return;
+            }
+
+            setLoading(true, 'send-request-btn');
+
+            // 1. Find the target user ID by username
+            const { data: profileData, error: profileError } = await supabase
+                .from('profiles')
+                .select('id')
+                .eq('username', targetUsername)
+                .single();
+
+            if (profileError || !profileData) {
+                setLoading(false, 'send-request-btn');
+                showDbError(`User "${targetUsername}" not found.`);
+                return;
+            }
+
+            const receiverId = profileData.id;
+
+            // 2. Check if request already exists (using the IDs)
+            const { data: existing, error: checkError } = await supabase
+                .from('friend_requests')
+                .select('id, status')
+                .or(`and(sender_id.eq.${userId},receiver_id.eq.${receiverId}),and(sender_id.eq.${receiverId},receiver_id.eq.${userId})`);
+
+            if (checkError) {
+                setLoading(false, 'send-request-btn');
+                showDbError("Error checking existing requests: " + checkError.message);
+                return;
+            }
+
+            if (existing && existing.length > 0) {
+                setLoading(false, 'send-request-btn');
+                const status = existing[0].status;
+                showDbError(`Request already exists with status: ${status}`);
+                return;
+            }
+
+            // 3. Insert new request
+            const { error: insertError } = await supabase.from('friend_requests').insert([{ sender_id: userId, receiver_id: receiverId, status: 'Pending' }]);
+
+            setLoading(false, 'send-request-btn');
+            if (insertError) {
+                console.error("Error sending request: ", insertError);
+                showDbError("Failed to send request: " + insertError.message);
+            } else {
+                showStatusMessage($('friends-error-message'), `Request sent to ${targetUsername}.`, false);
+                input.value = '';
+                fetchFriendRequests();
+            }
+        }
+
+        function fetchAndSubscribeFriendRequests() {
+            if (!supabase || !userId) return;
+            fetchFriendRequests();
+
+            if (friendRequestChannel) { supabase.removeChannel(friendRequestChannel); }
+
+            // Listen for any changes (INSERT/UPDATE/DELETE) on the table where current user is involved
+            friendRequestChannel = supabase.channel('friend_requests_changes')
+                .on('postgres_changes', { event: '*', schema: 'public', table: 'friend_requests', filter: `receiver_id=eq.${userId}` }, fetchFriendRequests)
+                .on('postgres_changes', { event: '*', schema: 'public', table: 'friend_requests', filter: `sender_id=eq.${userId}` }, fetchFriendRequests)
+                .subscribe();
+        }
+
+        // --- Event Listeners and Initializers ---
+
+        window.onload = () => {
+            initializeSupabase();
+
+            // Set up all static event handlers
+            $authToggleBtn.onclick = () => toggleAuthMode(true);
+            $('auth-form').onsubmit = handleAuthSubmit;
+            $('sign-out-btn').onclick = async () => { 
+                if (supabase) {
+                    await supabase.auth.signOut(); 
+                }
+            };
+            $('send-message-btn').onclick = handleSendMessage;
+            $('new-message-input').onkeypress = (e) => { if (e.key === 'Enter') handleSendMessage(); };
+            $('send-request-btn').onclick = handleSendFriendRequest;
+            
+            document.querySelectorAll('.page-nav').forEach(btn => {
+                btn.onclick = (e) => navigate(e.currentTarget.getAttribute('data-page'));
+            });
+
+            // Set initial auth mode (Sign In)
+            toggleAuthMode(false);
+
+            if (supabase) {
+                // Auth State Change Listener
+                supabase.auth.onAuthStateChange((event, session) => {
+                    if (session) {
+                        userId = session.user.id;
+                        // Load the user's username/profile immediately
+                        loadProfile(userId).then(() => {
+                            $userControls.style.display = 'flex';
+                            navigate(currentPage); // Switch to the active content page
+                        });
+                    } else {
+                        userId = null;
+                        username = null;
+                        usernameCache = {}; // Clear cache on sign out
+                        $userControls.style.display = 'none';
+                        $('user-id-display').innerHTML = '';
+                        if (currentChannel) supabase.removeChannel(currentChannel);
+                        if (friendRequestChannel) supabase.removeChannel(friendRequestChannel);
+                        currentChannel = null;
+                        friendRequestChannel = null;
+                        navigate('auth'); // Show auth page
+                    }
+                });
+            } else {
+                navigate('auth');
+            }
+        };
+
+    </script>
+</body>
+</html>
